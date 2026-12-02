@@ -2,72 +2,107 @@
 
 ## The font path
 
-`vguimatsurface_client.so` implements VGUI's surface. `CFontManager` keeps a
-`CFontAmalgam` per font; an amalgam is one or two FreeType faces selected by
-codepoint range:
+`surface.CreateFont` becomes an `ISurface::SetFontGlyphSet` call into
+`vguimatsurface_client.so`. `CFontManager` keeps one `CLinuxFont` per unique
+(name, height, weight, blur, scanlines, flags) tuple:
 
-| range | face |
+1. `GetFontFileName()` builds a Fontconfig pattern from the family, weight and
+   slant, calls `FcFontMatch()`, and keeps only the `FC_FILE` property.
+2. The file is loaded with `FT_New_Memory_Face`.
+3. `SetFontGlyphSet()` builds a `CFontAmalgam`: the requested face covers
+   U+0000–U+00FF, a fallback face covers U+0100–U+FFFF. Glyph lookup picks the
+   face by codepoint range.
+
+The Windows build of this code asks for Tahoma as the fallback and gives GDI
+the real `lfWeight` and `lfItalic`. Four details differ on Linux.
+
+## What is wrong
+
+### 1. The fallback family is a Windows font name
+
+`GetForeignFallbackFontName()` reads a language table:
+
+| language | returned |
 |---|---|
-| U+0000–U+00FF | the font requested by the game |
-| U+0100–U+FFFF | a fallback face |
+| english, chinese, korean, others | `Helvetica` |
+| russian, thai | `system` |
+| japanese | `win98japanese` |
 
-`GetFontFileName()` resolves a family name to a file through Fontconfig,
-`SetFontGlyphSet()` builds the amalgam, and `CFontTextureCache` rasterises
-glyphs into 256×256 atlas pages.
+On Windows those are real font names. On Linux they go straight to
+Fontconfig. `Helvetica` resolves to Nimbus Sans; `system` and `win98japanese`
+match nothing and are substituted by Fontconfig's own rules. Nimbus Sans has
+no U+0361, U+035C or U+0296 — the combining marks the "Lenny" face is built
+from — so every codepoint above U+00FF that the requested font lacks is looked
+up in a face that also lacks it.
 
-The Windows build of the same code asks for **Tahoma** as the fallback face
-and hands GDI the real `lfWeight` and `lfItalic`. The Linux build does
-neither, and Fontconfig's family aliases add a third problem.
+### 2. Fontconfig returns the closest face, not a matching one
 
-## The four defects
+`FcFontMatch` scores candidates; the requested slant is an input to that
+score, not a filter. When a family is missing, its alias decides what
+"closest" means. On a stock Linux set `Comic Sans MS` aliases to `Z003`,
+which ships only `Medium Italic`; a query with `FC_SLANT_ROMAN` still returns
+it, because that family has no roman face to score better. The module keeps
+only `FC_FILE` and never looks at the returned slant, so the whole font
+renders italic.
 
-### Fallback family
+The same applies to the fallback face, which is resolved through the same
+function.
 
-`GetForeignFallbackFontName()` uses a language table: russian → `system`,
-japanese → `win98japanese`, thai → `system`, everything else → `Helvetica`.
-`Helvetica` resolves to Nimbus Sans, which has none of U+0361, U+035C or
-U+0296 – the combining marks used by the "Lenny" face.
+### 3. Weight is discarded before Fontconfig is called
 
-The patch points all four entries at `DejaVu Sans`, the Linux stand-in for
-Tahoma. It covers Latin Extended, Greek, Cyrillic, Hebrew, Arabic, Thai and
-the combining marks. The string lives in the injected payload; the table's
-`R_X86_64_RELATIVE` addends are repointed at it.
+`GetFontFileName()` reduces the requested weight to two values: `200` if the
+family name contains "bold" or is "Arial Black", otherwise `80`. The numeric
+weight (GDI `lfWeight`, 0–1000) is still stored on the font object and
+compared in the font cache, but it never reaches `FC_WEIGHT`. Every request
+between 100 and 900 resolves to regular unless the name happens to say
+"bold".
 
-### Italic
+### 4. The default UI font is excluded from fallback
 
-`GetFontFileName()` builds a pattern with `FC_FAMILY`, `FC_WEIGHT` and
-`FC_SLANT`, then calls `FcFontMatch()`. That returns the closest match, not a
-filtered one: if a family is missing, its Fontconfig alias may map to an
-italic-only face (`Comic Sans MS` → `Z003 Medium Italic` on a normal Linux
-font set), so `italic = false` renders italic. GDI never returns an italic
-face for `lfItalic = 0`.
+`IsFontForeignLanguageCapable()` whitelists `Helvetica`; the Windows
+equivalent whitelists only `Marlett`, a symbol font. A whitelisted font is
+added to the amalgam as a single face covering U+0000–U+FFFF, so
+`SetFontGlyphSet()` skips the fallback split entirely. GMod's scheme is built
+on Helvetica, so its most-used font never gets a fallback at all.
 
-The payload wraps the match. It reads the requested and returned slant; if
-they disagree (italic and oblique count as agreeing), it retries with
-`sans-serif` at the requested slant and weight.
+## What that looks like
 
-### Weight
+On a stock Linux font set (Liberation, DejaVu, Noto, urw-base35):
 
-The query passes only `FC_WEIGHT_NORMAL` (80) or `FC_WEIGHT_BOLD` (200), so
-500 and 600 are identical. The payload reads the caller's GDI weight (0–1000)
-and maps it:
+| Request | Stock build | Patched |
+|---|---|---|
+| `Comic Sans MS`, `italic = false` | Z003 Medium Italic | Noto Sans Regular |
+| `Lato`, `weight = 600` | Lato Regular | Lato Semibold |
+| `Arial`, U+0361 | no glyph | DejaVu Sans glyph |
+| `Helvetica`, U+0361 | no glyph | DejaVu Sans glyph |
 
-| GDI | 0 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Fontconfig | 80 | 0 | 40 | 50 | 80 | 100 | 180 | 200 | 205 | 210 |
+The italic row is the alias; the weight row is the collapse; the last two are
+the fallback face.
 
-GDI weight 0 is `FW_DONTCARE` and maps to normal.
+## What the patch changes
 
-### Default UI font
+- The language table points at `DejaVu Sans`, the Linux stand-in for Tahoma.
+  It covers Latin Extended, Greek, Cyrillic, Hebrew, Arabic, Thai and the
+  combining marks.
+- `FcFontMatch` is wrapped: if the returned face's `FC_SLANT` disagrees with
+  the requested one (italic/oblique counts as agreeing), it retries with
+  `sans-serif` at the requested slant and weight.
+- The real GDI weight is passed into `GetFontFileName()` and mapped:
 
-`IsFontForeignLanguageCapable()` whitelists `Helvetica`; on Windows the only
-entry is `Marlett`. GMod's scheme uses Helvetica heavily, so that font skipped
-the fallback path. The patch makes the function return false, giving every
-font the normal range split.
+  | GDI | 0 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | Fontconfig | 80 | 0 | 40 | 50 | 80 | 100 | 180 | 200 | 205 | 210 |
 
-## Patch layout
+  GDI weight 0 is `FW_DONTCARE` and maps to normal.
+- The whitelist function returns false, giving every font the normal range
+  split.
 
-For build `93297017` the sites are:
+The code is a ~900-byte position-independent payload appended to the
+executable `PT_LOAD`, whose size is extended to cover it. It uses no writable
+memory and adds no dynamic imports; `FcPatternGetInteger` is not in the
+module's import table, so it is resolved with `dlsym` at runtime.
+
+Sites for build `93297017`:
 
 | Address | Original | Patched |
 |---|---|---|
@@ -77,15 +112,10 @@ For build `93297017` the sites are:
 | `0x1F80D0` | `mov whitelist(%rip),%rdi` | `xor eax,eax; ret` |
 | four `R_X86_64_RELATIVE` addends | language fonts | payload string |
 
-The payload is about 900 bytes of position-independent code appended to the
-executable `PT_LOAD`, whose `p_filesz`/`p_memsz` are extended to cover it. It
-uses no writable memory and adds no dynamic imports. `FcPatternGetInteger` is
-not in the module's import table, so it is resolved with `dlsym` at runtime.
-
 ## Across game updates
 
 A game update moves code and data but normally leaves the patched functions
-unchanged. `patch_gmod_fonts.py` therefore locates each site by structure:
+unchanged. `patch_gmod_fonts.py` locates each site by structure:
 
 | Anchor | Identifies |
 |---|---|
@@ -96,18 +126,17 @@ unchanged. `patch_gmod_fonts.py` therefore locates each site by structure:
 | the only RIP-relative load from a relocation whose addend is `Helvetica` | `IsFontForeignLanguageCapable` |
 | `russian` / `japanese` / `thai` and their relocations | the fallback language table |
 
-It then relocates the payload against the new build's PLT stubs and
+It relocates the payload against the new build's PLT stubs and
 `GetFontFileName` address, and recomputes the weight displacement from the
-caller's prologue. Everything is required to be unique and every original
-byte is checked before anything is written.
+caller's prologue. Every anchor must be unique and every original byte is
+checked before anything is written.
 
 If an update recompiles the weight computation into a different shape, stops
 spilling the weight to the frame, adds or removes an `FcFontMatch` call,
 restructures the fallback table, or leaves no padding after the executable
-segment, the patcher refuses and changes nothing. A mis-applied code patch is
-worse than no patch.
+segment, the patcher refuses and changes nothing.
 
-`--map` prints where every anchor landed without writing anything:
+`--map` prints where the anchors landed without writing:
 
 ```sh
 python3 patch_gmod_fonts.py --map bin/linux64/vguimatsurface_client.so
