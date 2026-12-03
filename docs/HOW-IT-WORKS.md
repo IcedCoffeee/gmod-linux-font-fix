@@ -13,8 +13,12 @@
    U+0000–U+00FF, a fallback face covers U+0100–U+FFFF. Glyph lookup picks the
    face by codepoint range.
 
+Before step 1, `CreateOrFindWin32Font()` asks the surface for the font file
+data. That loader keeps a global cache; if it answers, step 1 is skipped
+entirely.
+
 The Windows build of this code asks for Tahoma as the fallback and gives GDI
-the real `lfWeight` and `lfItalic`. Four details differ on Linux.
+the real `lfWeight` and `lfItalic`. Five details differ on Linux.
 
 ## What is wrong
 
@@ -48,7 +52,22 @@ renders italic.
 The same applies to the fallback face, which is resolved through the same
 function.
 
-### 3. Weight is discarded before Fontconfig is called
+### 3. The font-file cache ignores weight and slant
+
+`CreateOrFindWin32Font()` first calls the surface font-data loader with a NULL
+filename. The loader looks in a global hash that is keyed by the **family
+name** and returns the file data for the first face loaded under that name.
+Only a cache miss reaches `GetFontFileName()`. Weight and slant are not part
+of the key, so after the scheme has loaded its first `Tahoma`, `Verdana` or
+`Trebuchet MS` face, every later font of that family — every weight, every
+italic variant, and every `surface.CreateFont` call — reuses that one face.
+Which face wins depends on the scheme's font order: a bold or italic scheme
+variant gives the whole family that style.
+
+This is why the weight and slant fixes below appear not to work: their code
+never runs for a cached family.
+
+### 4. Weight is discarded before Fontconfig is called
 
 `GetFontFileName()` reduces the requested weight to two values: `200` if the
 family name contains "bold" or is "Arial Black", otherwise `80`. The numeric
@@ -57,7 +76,7 @@ compared in the font cache, but it never reaches `FC_WEIGHT`. Every request
 between 100 and 900 resolves to regular unless the name happens to say
 "bold".
 
-### 4. The default UI font is excluded from fallback
+### 5. The default UI font is excluded from fallback
 
 `IsFontForeignLanguageCapable()` whitelists `Helvetica`; the Windows
 equivalent whitelists only `Marlett`, a symbol font. A whitelisted font is
@@ -71,16 +90,22 @@ On a stock Linux font set (Liberation, DejaVu, Noto, urw-base35):
 
 | Request | Stock build | Patched |
 |---|---|---|
+| `Tahoma`, `weight = 400`, roman | DejaVu Sans Oblique (scheme's Tahoma italic cached) | DejaVu Sans Book |
+| `Verdana`, `weight = 700` | Verdana Regular (scheme's regular cached) | Verdana Bold |
+| `Trebuchet MS`, `weight = 400` | Trebuchet MS Bold (scheme's 900 cached) | Trebuchet MS Regular |
 | `Comic Sans MS`, `italic = false` | Z003 Medium Italic | Noto Sans Regular |
-| `Lato`, `weight = 600` | Lato Regular | Lato Semibold |
 | `Arial`, U+0361 | no glyph | DejaVu Sans glyph |
 | `Helvetica`, U+0361 | no glyph | DejaVu Sans glyph |
 
-The italic row is the alias; the weight row is the collapse; the last two are
-the fallback face.
+The first three rows are the cache; the italic row is the alias; the weight
+row is the collapse; the last two are the fallback face.
 
 ## What the patch changes
 
+- The font-data loader's cache lookup is bypassed: it reports a miss, so
+  `GetFontFileName()` runs for every new font and weight/slant select the
+  face. The real load path is still used for the filename the lookup returns,
+  so files are loaded exactly as before, just not short-circuited.
 - The language table points at `DejaVu Sans`, the Linux stand-in for Tahoma.
   It covers Latin Extended, Greek, Cyrillic, Hebrew, Arabic, Thai and the
   combining marks.
@@ -97,7 +122,7 @@ the fallback face.
 - The whitelist function returns false, giving every font the normal range
   split.
 
-The code is a ~900-byte position-independent payload appended to the
+The code is a ~980-byte position-independent payload appended to the
 executable `PT_LOAD`, whose size is extended to cover it. It uses no writable
 memory and adds no dynamic imports; `FcPatternGetInteger` is not in the
 module's import table, so it is resolved with `dlsym` at runtime.
@@ -110,6 +135,7 @@ Sites for build `93297017`:
 | `0x1FA0E2` | `and $0xffffff88,%eax` / `lea 0xc8(%rax),%r9d` | `call gmod_weight` + nops |
 | `0x1F8CE6` | `call GetFontFileName` | `call gmod_call_getfile` |
 | `0x1F80D0` | `mov whitelist(%rip),%rdi` | `xor eax,eax; ret` |
+| `0x1055A6` | `lea font-data-loader(%rip),%rcx` | `lea gmod_fontdata(%rip),%rcx` |
 | four `R_X86_64_RELATIVE` addends | language fonts | payload string |
 
 ## Across game updates
@@ -125,6 +151,7 @@ unchanged. `patch_gmod_fonts.py` locates each site by structure:
 | its single caller and the `mov %ecx,disp8(%rbp)` in its prologue | `CreateOrFindWin32Font` and the weight frame slot |
 | the only RIP-relative load from a relocation whose addend is `Helvetica` | `IsFontForeignLanguageCapable` |
 | `russian` / `japanese` / `thai` and their relocations | the fallback language table |
+| the only `lea helper(%rip),%rcx; mov %rcx,0x48(%rax)` | the font-data cache installer |
 
 It relocates the payload against the new build's PLT stubs and
 `GetFontFileName` address, and recomputes the weight displacement from the

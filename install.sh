@@ -30,13 +30,20 @@ lib="$dir/bin/linux64/vguimatsurface_client.so"
 [ -f "$lib" ] || die "module not found: $lib"
 
 is_patched() {
-    grep -a -q 'FcPatternGetInteger' "$1" 2>/dev/null &&
-    grep -a -q 'sans-serif' "$1" 2>/dev/null
+    grep -a -q 'gmod-fontfix-v2' "$1" 2>/dev/null
+}
+
+is_old_patch() {
+    grep -a -q 'FcPatternGetInteger' "$1" 2>/dev/null && ! is_patched "$1"
 }
 
 case "$mode" in
 check)
-    if is_patched "$lib"; then echo "patched"; exit 0; fi
+    if is_patched "$lib"; then echo "patched (v2)"; exit 0; fi
+    if is_old_patch "$lib"; then
+        echo "patched with an older version; restore the backup and install again"
+        exit 1
+    fi
     echo "not patched"; exit 1
     ;;
 restore)
@@ -50,8 +57,12 @@ restore)
 esac
 
 if is_patched "$lib"; then
-    echo "already patched: $lib"
+    echo "already patched (v2): $lib"
     exit 0
+fi
+
+if is_old_patch "$lib"; then
+    die "an older font fix is installed; run '$0 --restore \"$dir\"' first"
 fi
 
 if pgrep -x hl2_linux >/dev/null 2>&1 || pgrep -x gmod >/dev/null 2>&1; then

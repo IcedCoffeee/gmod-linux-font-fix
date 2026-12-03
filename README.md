@@ -1,8 +1,10 @@
 # Garry's Mod Linux font fix
 
 Patches `bin/linux64/vguimatsurface_client.so` in the native Linux x86-64
-build of Garry's Mod to fix four font defects:
+build of Garry's Mod to fix five font defects:
 
+- a font's weight and italic flag now select the matching face instead of
+  reusing whichever face was loaded first for that family;
 - fonts created with `italic = false` no longer render italic;
 - `weight` is honoured instead of collapsing to regular or bold;
 - characters outside Latin-1 (Cyrillic, Greek, the "Lenny" face, …) fall back
@@ -57,14 +59,16 @@ Extended, Greek, Cyrillic, Hebrew, Arabic, Thai) is covered.
 
 ## How it works
 
-The module asks Fontconfig for a font file, then trusts the answer. Four
-things are wrong with that path: the fallback family is `Helvetica` rather
-than the Windows `Tahoma`, the returned face may be italic even when roman was
-requested, the weight is reduced to normal/bold before Fontconfig sees it, and
-the default UI font is excluded from fallback entirely.
+The module asks Fontconfig for a font file, then trusts the answer. Five
+things are wrong with that path: a family-level file cache returns the first
+face loaded for a family for every later weight and style, the fallback family
+is `Helvetica` rather than the Windows `Tahoma`, the returned face may be
+italic even when roman was requested, the weight is reduced to normal/bold
+before Fontconfig sees it, and the default UI font is excluded from fallback
+entirely.
 
 The fix adds a small position-independent payload to the module and redirects
-four call sites to it. No other game files are touched.
+five call sites to it. No other game files are touched.
 
 Read [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) for the mechanism and
 [docs/VERIFICATION.md](docs/VERIFICATION.md) for what was tested.

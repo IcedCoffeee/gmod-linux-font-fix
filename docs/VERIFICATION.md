@@ -58,6 +58,29 @@ the stock module.
 (no-op), `--check`, `--restore`, and a deliberately corrupted build (refused,
 no file written).
 
+## What the harnesses do not cover
+
+The out-of-process harnesses call `GetFontFileName()` directly through the
+test entry. In the game, `CreateOrFindWin32Font()` first asks the surface
+font-data loader for cached file data and skips `GetFontFileName()` on a hit.
+That cache is keyed by family name only, so the first face loaded for a
+family wins regardless of weight or slant. The harnesses never had the
+loader installed, so they could not see this.
+
+`diagnostics/fontspy.c` logs the real game's fontconfig queries and exposed
+the difference: a stock and a patched run each produced only the ~25
+startup-font queries, and none of the test sheet's 72 fonts. Every test font
+was served from the family cache after its scheme face. The stock log was all
+`w=80`/`w=200`; the first patch showed real weights for the fonts that did
+miss the cache (`Trebuchet MS` 900 -> `w=210` -> Trebuchet Bold,
+`Helvetica` 800 -> `w=205` -> TeX Gyre Heros Bold), which is what the cache
+was masking.
+
+The v2 patch makes the loader's cache lookup always miss, so the font path
+below runs for every font. Face selection is then exercised per weight and
+slant; the cache is still populated by the real load path, it just no longer
+short-circuits it.
+
 ## Harnesses
 
 `docs/harnesses/` contains the C programs used:

@@ -11,6 +11,8 @@ moves the code around:
   * the unique reference to the "Helvetica" capability whitelist
   * the per-language fallback table, found through its "russian"/"japanese"/
     "thai" strings and their R_X86_64_RELATIVE relocations
+  * the font-data cache that short-circuits face selection, found through the
+    installer that stores its loader at font-manager+0x48
 
 and relocates the injected payload against the new build's PLT and
 GetFontFileName address.  If any anchor is missing or ambiguous it refuses to
@@ -33,21 +35,23 @@ BLOB = base64.b64decode(
     "fFFBuVAAAABBgfrCAQAAfEJBuWQAAABBgfomAgAAfDNBubQAAABBgfqKAgAAfCRBucgAAABBgfru"
     "AgAAfBVBuc0AAABBgfpSAwAAfAZBudIAAADDQblQAAAAw0G5yAAAAMOLRbhQ6Ny9+v9Ig8QIw4nQ"
     "UOjPvfr/SIPECMNmLg8fhAAAAAAAQVdBVkFVQVRJifRVU0iD7Djo6oHq/0iJw0iFwA+E8AEAAEiN"
-    "LUwCAAC+BQEAAEiJ7+h6ger/SInHSIXAD4TmAQAASI01PwIAAOhCg+r/SInFSIXAD4S4AQAATI0t"
-    "OwIAADHSTInnx0QkIAAAAADHRCQkAAAAAEiNTCQgTInu/9CFwA+FigEAADHSSI1MJCRMie5Iid//"
-    "1YnCi0QkIIXSD4SjAQAAx0QkJAAAAACFwA+EXQEAAEyNPeYBAABMiedIjUwkKDHSTIn+x0QkKFAA"
-    "AAD/1YtEJChEi3QkIIlEJAzoO3zq/0mJxEiFwA+EIQEAAEG6AwAAAEUxwEiJx0yNHaUBAABMidJM"
-    "iVQkEEiNNaEBAABMidlMiVwkGOhgf+r/TItUJBBFMcBMie5JuQAAAAD/////TItcJBhMiedMidBM"
+    "LXUCAAC+BQEAAEiJ7+h6ger/SInHSIXAD4TmAQAASI01aAIAAOhCg+r/SInFSIXAD4S4AQAATI0t"
+    "ZAIAADHSTInnx0QkIAAAAADHRCQkAAAAAEiNTCQgTInu/9CFwA+FigEAADHSSI1MJCRMie5Iid//"
+    "1YnCi0QkIIXSD4SjAQAAx0QkJAAAAACFwA+EXQEAAEyNPQ8CAABMiedIjUwkKDHSTIn+x0QkKFAA"
+    "AAD/1YtEJChEi3QkIIlEJAzoO3zq/0mJxEiFwA+EIQEAAEG6AwAAAEUxwEiJx0yNHc4BAABMidJM"
+    "iVQkEEiNNcoBAABMidlMiVwkGOhgf+r/TItUJBBFMcBMie5JuQAAAAD/////TItcJBhMiedMidBM"
     "IchIg8gBSYnCRInwTYneTSHOTInSTIlUJBBJCcZMifFMiXQkGOgVf+r/SItEJBhFMcBMif6LVCQM"
     "TItUJBBMiedMjXwkLEm5AAAAAP////9MIchICdBMidJIicHo3n7q/zHSTInmMf/oAn7q/0yJ5+h6"
     "eer/Mf9MifpMiebHRCQsAAAAAOg1gOr/TInnSYnG6Cp/6v9NhfZ0NzHSx0QkLAAAAABMiflMie5M"
     "iff/1YXAdRaLRCQsi1QkIDnQdGiD+G51BYP6ZHReTIn36O5+6v9Ig8Q4SInYW11BXEFdQV5BX8MP"
     "H0AASInvvgEBAADoe3/q/0iJx0iFwA+FAf7//+vPDx9EAACLVCQkOcJ0woP4ZA+FXP7//4P6bg+F"
-    "U/7//+uuDx9AAEiJ30yJ8+iNfur/651saWJmb250Y29uZmlnLnNvLjEARmNQYXR0ZXJuR2V0SW50"
-    "ZWdlcgBzbGFudAB3ZWlnaHQAc2Fucy1zZXJpZgBmYW1pbHkADx9EAABEZWphVnUgU2FucwA="
+    "U/7//+uuDx9AAEiJ30yJ8+iNfur/651mZi4PH4QAAAAAAEiF0nQL6Rb06/9mDx9EAABIhfZ0BscG"
+    "AAAAADHAw2xpYmZvbnRjb25maWcuc28uMQBGY1BhdHRlcm5HZXRJbnRlZ2VyAHNsYW50AHdlaWdo"
+    "dABzYW5zLXNlcmlmAGZhbWlseQBmLg8fhAAAAAAAZpBEZWphVnUgU2FucwAAAAAAZ21vZC1mb250"
+    "Zml4LXYyAA=="
 )
-BLOB_SYM = {'gmod_fontmatch': 192, 'gmod_weight': 0, 'gmod_call_getfile': 155, 'gmod_getfile_test': 169, 'gmod_fallback_name': 896}
-CALLS = [(159, 'gmod_getfontfile'), (172, 'gmod_getfontfile'), (209, 'FcFontMatch'), (241, 'dlopen'), (265, 'dlsym'), (416, 'FcPatternCreate'), (475, 'FcPatternAdd'), (550, 'FcPatternAdd'), (605, 'FcPatternAdd'), (617, 'FcConfigSubstitute'), (625, 'FcDefaultSubstitute'), (646, 'FcFontMatch'), (657, 'FcPatternDestroy'), (717, 'FcPatternDestroy'), (752, 'dlopen'), (814, 'FcPatternDestroy')]
+BLOB_SYM = {'gmod_call_getfile': 155, 'gmod_fontdata': 832, 'gmod_getfile_test': 169, 'gmod_weight': 0, 'gmod_fontmatch': 192, 'gmod_fallback_name': 944, 'gmod_marker': 960}
+CALLS = [(159, 'gmod_getfontfile'), (172, 'gmod_getfontfile'), (209, 'FcFontMatch'), (241, 'dlopen'), (265, 'dlsym'), (416, 'FcPatternCreate'), (475, 'FcPatternAdd'), (550, 'FcPatternAdd'), (605, 'FcPatternAdd'), (617, 'FcConfigSubstitute'), (625, 'FcDefaultSubstitute'), (646, 'FcFontMatch'), (657, 'FcPatternDestroy'), (717, 'FcPatternDestroy'), (752, 'dlopen'), (814, 'FcPatternDestroy'), (837, 'gmod_real_fontdata')]
 DISP_OFF = 157
 
 # ---------------------------------------------------------------------------
@@ -388,6 +392,33 @@ def locate_capable(img):
     return fn, refs[0], addrs
 
 
+def locate_fontdata_helper(img):
+    """Find the installer that stores the font-data loader at manager+0x48.
+
+    The module's loader caches font *files* by family name.  The first face
+    loaded for a family is then reused for every later weight/style, so the
+    cache lookup has to be bypassed.
+    """
+    base, end, off = img.text()
+    b = img.d[off:off + (end - base)]
+    hits = []
+    for i in range(len(b) - 11):
+        if b[i:i + 3] != b"\x48\x8d\x0d":
+            continue
+        if b[i + 7:i + 11] != b"\x48\x89\x48\x48":
+            continue
+        hits.append((base + i, base + i + 7 + i32(b, i + 3)))
+    if len(hits) != 1:
+        die("expected one font-data helper installer, found %d" % len(hits))
+    site, helper = hits[0]
+    if not (base <= helper < end):
+        die("font-data helper 0x%x is outside .text" % helper)
+    o = img.v2o(helper)
+    if o is None or img.d[o:o + 3] != b"\x55\x48\x89":
+        die("font-data helper 0x%x does not look like a function" % helper)
+    return site, helper
+
+
 def locate_fallback(img):
     hel = img.find_string(b"Helvetica")
     relocs = img.relocs(".rela.dyn")
@@ -421,13 +452,15 @@ def locate_fallback(img):
 # ---------------------------------------------------------------------------
 # Payload + patching
 # ---------------------------------------------------------------------------
-def resolve_symbols(img, fontmatch_call, getfontfile):
+def resolve_symbols(img, fontmatch_call, getfontfile, fontdata_helper):
     names = {}
     for call_off, sym in CALLS:
         if sym in names:
             continue
         if sym == "gmod_getfontfile":
             names[sym] = getfontfile
+        elif sym == "gmod_real_fontdata":
+            names[sym] = fontdata_helper
         else:
             stub = img.plt_for(sym)
             if not stub:
@@ -452,6 +485,7 @@ def main():
     getfile = locate_getfontfile(img, weight_site, fontmatch_fn)
     call, caller, disp = locate_caller(img, getfile)
     capable, hel_ref, hel_addrs = locate_capable(img)
+    fd_site, fd_helper = locate_fontdata_helper(img)
     slots = locate_fallback(img)
 
     if args.map:
@@ -462,6 +496,7 @@ def main():
         print("  called from         0x%x in 0x%x" % (call, caller))
         print("  weight slot         %d(%%rbp)" % disp)
         print("capability fn         0x%x (ref 0x%x)" % (capable, hel_ref))
+        print("font-data helper      0x%x (installed at 0x%x)" % (fd_helper, fd_site))
         print("fallback slots        %s" % ", ".join("0x%x" % s for s in slots))
         return
 
@@ -486,7 +521,7 @@ def main():
             if s["type"] != 8:  # SHT_NOBITS cannot overlap file bytes
                 die("payload would overlap section %s" % s["name"])
 
-    symbols = resolve_symbols(img, fm_call, getfile)
+    symbols = resolve_symbols(img, fm_call, getfile, fd_helper)
     fallback_str = blob_vaddr + BLOB_SYM["gmod_fallback_name"]
 
     blob = bytearray(BLOB)
@@ -519,7 +554,10 @@ def main():
         d[capable:capable + 8] = b"\xf3\x0f\x1e\xfa\x31\xc0\xc3\x90"
     else:
         d[capable:capable + 8] = b"\x31\xc0\xc3" + b"\x90" * 5
-    # 5. fallback table -> our string
+    # 5. font-data cache lookup -> always miss, forcing face selection
+    target = blob_vaddr + BLOB_SYM["gmod_fontdata"]
+    d[fd_site:fd_site + 7] = b"\x48\x8d\x0d" + struct.pack("<i", target - (fd_site + 7))
+    # 6. fallback table -> our string
     for slot in slots:
         r = next(r for r in img.relocs(".rela.dyn")
                  if r["addr"] == slot and r["type"] == 8)
@@ -532,6 +570,7 @@ def main():
     print("  weight sequence     0x%x (slot %d)" % (weight_site, disp))
     print("  GetFontFileName     0x%x (call 0x%x)" % (getfile, call))
     print("  capability fn       0x%x" % capable)
+    print("  font-data helper    0x%x -> 0x%x (site 0x%x)" % (fd_helper, blob_vaddr + BLOB_SYM["gmod_fontdata"], fd_site))
     print("  fallback string     0x%x" % fallback_str)
     print("  payload             %d bytes at 0x%x..0x%x" % (len(blob), blob_vaddr, blob_vaddr + len(blob)))
 
