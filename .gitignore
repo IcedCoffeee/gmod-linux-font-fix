@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+payload/inj.o
+payload/inj.elf

@@ -1,0 +1,83 @@
+{
+  "calls": [
+    [
+      159,
+      "gmod_getfontfile"
+    ],
+    [
+      172,
+      "gmod_getfontfile"
+    ],
+    [
+      225,
+      "FcFontMatch"
+    ],
+    [
+      257,
+      "dlopen"
+    ],
+    [
+      281,
+      "dlsym"
+    ],
+    [
+      432,
+      "FcPatternCreate"
+    ],
+    [
+      491,
+      "FcPatternAdd"
+    ],
+    [
+      566,
+      "FcPatternAdd"
+    ],
+    [
+      621,
+      "FcPatternAdd"
+    ],
+    [
+      633,
+      "FcConfigSubstitute"
+    ],
+    [
+      641,
+      "FcDefaultSubstitute"
+    ],
+    [
+      662,
+      "FcFontMatch"
+    ],
+    [
+      673,
+      "FcPatternDestroy"
+    ],
+    [
+      733,
+      "FcPatternDestroy"
+    ],
+    [
+      768,
+      "dlopen"
+    ],
+    [
+      830,
+      "FcPatternDestroy"
+    ],
+    [
+      1224,
+      "gmod_real_fontdata"
+    ]
+  ],
+  "disp_off": 157,
+  "symbols": {
+    "gmod_call_getfile": 155,
+    "gmod_fallback_name": 1320,
+    "gmod_fontdata": 182,
+    "gmod_fontdata_key": 848,
+    "gmod_fontmatch": 208,
+    "gmod_getfile_test": 169,
+    "gmod_marker": 1336,
+    "gmod_weight": 0
+  }
+}

@@ -1,15 +1,22 @@
 # Garry's Mod Linux font fix
 
-Patches `bin/linux64/vguimatsurface_client.so` in the native Linux x86-64
-build of Garry's Mod to fix five font defects:
+The native Linux x86-64 build of Garry's Mod chooses fonts through a different
+code path than the Windows build. Five defects in
+`bin/linux64/vguimatsurface_client.so` cause text to render italic when roman
+was requested, `weight` to be ignored, and non-Latin characters to disappear.
 
-- a font's weight and italic flag now select the matching face instead of
-  reusing whichever face was loaded first for that family;
-- fonts created with `italic = false` no longer render italic;
-- `weight` is honoured instead of collapsing to regular or bold;
-- characters outside Latin-1 (Cyrillic, Greek, the "Lenny" face, …) fall back
-  to a font that actually contains them;
-- the default UI font receives the same fallback.
+This patch appends a small payload to that module and redirects five sites to
+it. No other game files are touched.
+
+| Stock | Patched | Proton (reference) |
+|---|---|---|
+| ![Stock](docs/images/stock.png) | ![Patched](docs/images/patched.png) | ![Proton](docs/images/proton.png) |
+
+The test sheet requests six families at weights 100–900 in roman and italic.
+Stock ignores weight, reuses whichever scheme face loaded first for every
+variant, and loses the fallback glyphs. Patched matches the Proton reference
+for weight, slant and coverage; see [Limitations](#limitations) for the
+remaining font-substitution differences.
 
 ## Install
 
@@ -19,9 +26,9 @@ Close Garry's Mod, then:
 ./install.sh /path/to/GarrysMod
 ```
 
-The module is backed up next to itself as
-`vguimatsurface_client.so.stock-<timestamp>`, patched, verified, and replaced.
-Python 3 is required.
+The module is backed up beside itself as
+`vguimatsurface_client.so.stock-<timestamp>`, patched, and replaced. Python 3
+is required.
 
 ## Revert
 
@@ -29,46 +36,46 @@ Python 3 is required.
 ./install.sh --restore /path/to/GarrysMod
 ```
 
-This restores the newest backup. Verifying the game files in Steam also
-works.
+This restores the newest backup. Verifying the game files in Steam also works.
 
 ## After a game update
 
-Steam replaces the module, so run `install.sh` again. The patch sites are
-located by the structure of the code rather than by build hash, so the same
-command keeps working across updates. If the code cannot be identified
-unambiguously, nothing is changed.
+Steam replaces the module, so run `install.sh` again. Sites are located by
+code structure rather than build hash; if an anchor is missing or ambiguous,
+nothing is written.
 
-## Check status
+## Check
 
 ```sh
 ./install.sh --check /path/to/GarrysMod
 ```
 
+## What is wrong
+
+| # | Stock behavior | Cause | Patch |
+|---|---|---|---|
+| 1 | one face per family for every weight and style | font-file cache keyed by family name | cache key includes weight and flags |
+| 2 | weight 100–900 renders regular (bold only when the name says "bold") | weight collapsed to 80/200 before Fontconfig | real GDI weight mapped to Fontconfig's scale |
+| 3 | roman text renders italic | `FcFontMatch` scores slant instead of filtering | retry `sans-serif` when the returned slant disagrees |
+| 4 | Cyrillic, Greek and symbols missing | fallback map resolves to `Helvetica` / `system` / `win98japanese`, which Fontconfig substitutes | fallback is `DejaVu Sans` |
+| 5 | the default UI font gets no fallback face | `Helvetica` is whitelisted as foreign-capable | whitelist disabled |
+
+Defect 1 is why the other four appeared not to work: a family that had already
+loaded a face never reached the code paths that fix 2–4.
+
+[How it works](docs/HOW-IT-WORKS.md) has the module code behind each row;
+[verification](docs/VERIFICATION.md) has the tests.
+
 ## Requirements
 
 - Garry's Mod, Linux x86-64.
-- `DejaVu Sans` (installed by default on mainstream desktop distributions).
+- `DejaVu Sans` (installed by default on mainstream distributions).
 
 ## Limitations
 
-CJK text still depends on the requested font containing those glyphs: DejaVu
-Sans has no CJK coverage, and the Linux font stack has no equivalent of
-Windows' GDI font linking. Everything Tahoma covers on Windows (Latin
-Extended, Greek, Cyrillic, Hebrew, Arabic, Thai) is covered.
-
-## How it works
-
-The module asks Fontconfig for a font file, then trusts the answer. Five
-things are wrong with that path: a family-level file cache returns the first
-face loaded for a family for every later weight and style, the fallback family
-is `Helvetica` rather than the Windows `Tahoma`, the returned face may be
-italic even when roman was requested, the weight is reduced to normal/bold
-before Fontconfig sees it, and the default UI font is excluded from fallback
-entirely.
-
-The fix adds a small position-independent payload to the module and redirects
-five call sites to it. No other game files are touched.
-
-Read [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) for the mechanism and
-[docs/VERIFICATION.md](docs/VERIFICATION.md) for what was tested.
+- There is no GDI-style font linking for CJK. `DejaVu Sans` has no CJK glyphs,
+  so CJK text still depends on the requested font containing them.
+- Text size follows the substitute font's metrics. Helvetica resolves to TeX
+  Gyre Heros on many systems, whose cell height is large relative to its em,
+  so it renders about 20% smaller than Proton's Arial-metric substitute. This
+  is a fontconfig alias difference, not a patch defect.

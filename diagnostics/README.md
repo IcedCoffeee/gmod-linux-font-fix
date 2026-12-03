@@ -1,19 +1,18 @@
-# fontspy — the font pipeline probe
+# fontspy
 
-`fontspy.so` is an `LD_PRELOAD` shim that logs every fontconfig query the game
-makes and the face each query resolves to:
+An `LD_PRELOAD` probe used to verify the patch. It logs every Fontconfig query
+and the face each query resolves to, and changes no behavior.
 
 ```
-pid=4242 q="Tahoma" w=200 s=0 sz=12 -> "DejaVu Sans" "Bold" w=200 s=0 /usr/share/fonts/.../DejaVuSans-Bold.ttf
+pid=4242 q="Verdana" w=200 s=0 sz=12 -> "Verdana" "Bold" w=200 s=0 /.../verdanab.ttf
 ```
 
-`w` is the fontconfig weight (0–210), `s` is the slant (0 roman, 100 italic).
-The part before `->` is what the game asked for; the part after is what
-fontconfig picked. Nothing is changed.
+`q`, `w`, `s` are the requested family, Fontconfig weight and slant; the part
+after `->` is the returned family, style, weight, slant and file.
 
 ## Build
 
-No dev packages are needed:
+No development packages are needed:
 
 ```sh
 cc -O2 -fPIC -shared -o fontspy.so fontspy.c
@@ -21,13 +20,11 @@ cc -O2 -fPIC -shared -o fontspy.so fontspy.c
 
 ## Run
 
-Put this in Garry's Mod's Steam launch options, replacing the two paths:
+Add this to Garry's Mod's Steam launch options, replacing the paths:
 
 ```
-GMOD_ENABLE_LD_PRELOAD=1 LD_PRELOAD=/absolute/path/to/fontspy.so GMOD_FONTSPY_LOG=/absolute/path/to/gmod-fontspy.log %command%
+GMOD_ENABLE_LD_PRELOAD=1 LD_PRELOAD=/absolute/path/fontspy.so GMOD_FONTSPY_LOG=/absolute/path/gmod-fontspy.log %command%
 ```
 
-Start the game, let the font test sheet appear, wait a few seconds, then quit.
-Send `gmod-fontspy.log`.
-
-If the game does not start, remove the options and send the error.
+Open the test sheet, wait a few seconds, quit, and read the log. If the game
+does not start, remove the options; the probe is diagnostic only.

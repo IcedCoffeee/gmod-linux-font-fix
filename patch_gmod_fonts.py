@@ -1,65 +1,41 @@
 #!/usr/bin/env python3
-"""
-Font patch for Garry's Mod's vguimatsurface_client.so.
+"""Patch Garry's Mod's vguimatsurface_client.so.
 
-Locates every patch site by structure, so it keeps working when a game update
-moves the code around:
+The patch appends the machine code in payload/payload.bin (built from
+payload/inj.c by payload/build.sh) to the executable segment and redirects
+five sites to it:
 
-  * the single call to FcFontMatch inside the font-match helper
-  * the unique bold/regular weight-collapse instruction pair
-  * the single caller of GetFontFileName, and its `weight` frame slot
-  * the unique reference to the "Helvetica" capability whitelist
-  * the per-language fallback table, found through its "russian"/"japanese"/
-    "thai" strings and their R_X86_64_RELATIVE relocations
-  * the font-data loader cache, found through the installer that stores its
-    loader at font-manager+0x48; its calls are routed through a thunk that
-    keys the cache by weight and flags
+  * the FcFontMatch call inside FontMatch();
+  * the weight collapse in GetFontFileName();
+  * the GetFontFileName call, adding the real weight argument;
+  * the font-data loader installed at font-manager+0x48, keyed per face;
+  * the IsFontForeignLanguageCapable whitelist;
 
-and relocates the injected payload against the new build's PLT and
-GetFontFileName address.  If any anchor is missing or ambiguous it refuses to
-write anything.
+and repoints the fallback language table at the payload's "DejaVu Sans".
 
-Assumption: an update may move code and data, but the functions being patched
-keep the same machine code. This held between 92cdca73 and 93297017.
+Sites are located by structure, not by build hash. payload/meta.json lists
+the payload's symbols and the rel32 call sites the patcher must relocate; if
+an anchor is missing or ambiguous, nothing is written.
 
 Usage:
     python3 patch_gmod_fonts.py STOCK.so -o PATCHED.so [--map]
 """
 import argparse
-import base64
 import bisect
+import json
 import struct
 import sys
+from pathlib import Path
 
-BLOB = base64.b64decode(
-    "hcAPhIwAAABEi1UQRYXSfnxFMclBgfqWAAAAfG9BuSgAAABBgfr6AAAAfGBBuTIAAABBgfpeAQAA"
-    "fFFBuVAAAABBgfrCAQAAfEJBuWQAAABBgfomAgAAfDNBubQAAABBgfqKAgAAfCRBucgAAABBgfru"
-    "AgAAfBVBuc0AAABBgfpSAwAAfAZBudIAAADDQblQAAAAw0G5yAAAAMOLRbhQ6My9+v9Ig8QIw4nQ"
-    "UOi/vfr/SIPECMOLTbhEi0UQ6Y4CAABmZi4PH4QAAAAAAA8fAEFXQVZBVUFUSYn0VVNIg+w46MqB"
-    "6v9IicNIhcAPhPABAABIjS3kAwAAvgUBAABIie/oWoHq/0iJx0iFwA+E5gEAAEiNNdcDAADoIoPq"
-    "/0iJxUiFwA+EuAEAAEyNLdMDAAAx0kyJ58dEJCAAAAAAx0QkJAAAAABIjUwkIEyJ7v/QhcAPhYoB"
-    "AAAx0kiNTCQkTInuSInf/9WJwotEJCCF0g+EowEAAMdEJCQAAAAAhcAPhF0BAABMjT1+AwAATInn"
-    "SI1MJCgx0kyJ/sdEJChQAAAA/9WLRCQoRIt0JCCJRCQM6Bt86v9JicRIhcAPhCEBAABBugMAAABF"
-    "McBIicdMjR09AwAATInSTIlUJBBIjTU5AwAATInZTIlcJBjoQH/q/0yLVCQQRTHATInuSbkAAAAA"
-    "/////0yLXCQYTInnTInQTCHISIPIAUmJwkSJ8E2J3k0hzkyJ0kyJVCQQSQnGTInxTIl0JBjo9X7q"
-    "/0iLRCQYRTHATIn+i1QkDEyLVCQQTInnTI18JCxJuQAAAAD/////TCHISAnQTInSSInB6L5+6v8x"
-    "0kyJ5jH/6OJ96v9MiefoWnnq/zH/TIn6TInmx0QkLAAAAADoFYDq/0yJ50mJxugKf+r/TYX2dDcx"
-    "0sdEJCwAAAAATIn5TInuTIn3/9WFwHUWi0QkLItUJCA50HRog/hudQWD+mR0XkyJ9+jOfur/SIPE"
-    "OEiJ2FtdQVxBXUFeQV/DDx9AAEiJ774BAQAA6Ft/6v9IicdIhcAPhQH+///rzw8fRAAAi1QkJDnC"
-    "dMKD+GQPhVz+//+D+m4PhVP+///rrg8fQABIid9MifPobX7q/+udZmYuDx+EAAAAAABBVkmJ0kmJ"
-    "8UFVQVRVU0iB7BABAAAPthdMjVwkEEyJ2ITSdCJIjbQk2AAAAOsHZpBIOfBzEUiDxwGIEEiDwAEP"
-    "theE0nXqxgAjSI1oAUG9AQAAAEiNfCQGSI1cJAVBvs3MzMxmZi4PH4QAAAAAAGaQicqJzkkPr9ZI"
-    "weojRI0kkkUB5EQp5kGJzInRg8YwQog0K0yJ7k2NbQFBg/wJd9GNVgFIY85IAdBIAflIiepmkEQP"
-    "tmH/SIPCAUiD6QFEiGL/SDnCdeqD7gG6AQAAAEhj9kyNbDUAxkQ1ASO9zczMzE2NZQJmZi4PH4QA"
-    "AAAAAJBEicBEicFID6/FSMHoI400gAH2KfGDwTCIDBNEicFBicBIidBIg8IBg/kJd9NIY9CD6AFI"
-    "icZNjUQFA0gB10yJ4GZmLg8fhAAAAAAAZmYuDx+EAAAAAABmDx+EAAAAAAAPtk//SInCSIPAAUiD"
-    "7wGICkw5wHXqSGPGTInSTInOTInfQcZEBAEA6IPy6/9IgcQQAQAAW11BXEFdQV7DbGliZm9udGNv"
-    "bmZpZy5zby4xAEZjUGF0dGVybkdldEludGVnZXIAc2xhbnQAd2VpZ2h0AHNhbnMtc2VyaWYAZmFt"
-    "aWx5AGYuDx+EAAAAAAAPHwBEZWphVnUgU2FucwAAAAAAZ21vZC1mb250Zml4LXYzAA=="
-)
-BLOB_SYM = {'gmod_call_getfile': 155, 'gmod_fontdata': 182, 'gmod_fontdata_key': 848, 'gmod_getfile_test': 169, 'gmod_weight': 0, 'gmod_fontmatch': 208, 'gmod_fallback_name': 1328, 'gmod_marker': 1344}
-CALLS = [(159, 'gmod_getfontfile'), (172, 'gmod_getfontfile'), (225, 'FcFontMatch'), (257, 'dlopen'), (281, 'dlsym'), (432, 'FcPatternCreate'), (491, 'FcPatternAdd'), (566, 'FcPatternAdd'), (621, 'FcPatternAdd'), (633, 'FcConfigSubstitute'), (641, 'FcDefaultSubstitute'), (662, 'FcFontMatch'), (673, 'FcPatternDestroy'), (733, 'FcPatternDestroy'), (768, 'dlopen'), (830, 'FcPatternDestroy'), (1224, 'gmod_real_fontdata')]
-DISP_OFF = 157
+PAYLOAD_DIR = Path(__file__).resolve().parent / "payload"
+try:
+    BLOB = (PAYLOAD_DIR / "payload.bin").read_bytes()
+    META = json.loads((PAYLOAD_DIR / "meta.json").read_text())
+except OSError as exc:
+    sys.exit("error: cannot read payload: %s" % exc)
+BLOB_SYM = META["symbols"]
+CALLS = [tuple(call) for call in META["calls"]]
+DISP_OFF = META["disp_off"]
 
 # ---------------------------------------------------------------------------
 # ELF helpers
@@ -143,7 +119,7 @@ class Image:
                 return s
         return None
 
-    def v2o(self, v):
+    def vaddr_to_off(self, v):
         for p in self.phdrs:
             if p["type"] == 1 and p["vaddr"] <= v < p["vaddr"] + p["filesz"]:
                 return p["off"] + (v - p["vaddr"])
@@ -156,7 +132,7 @@ class Image:
         return None
 
     def read_v(self, v, n):
-        o = self.v2o(v)
+        o = self.vaddr_to_off(v)
         return self.d[o:o + n] if o is not None else b""
 
     def qword(self, v):
@@ -349,7 +325,7 @@ def locate_caller(img, getfontfile):
         fn = img.nearest_target(call)
         if fn is None:
             continue
-        o = img.v2o(fn)
+        o = img.vaddr_to_off(fn)
         win = img.d[o:o + 0x60]
         disp = weight_slot(win)
         if disp is not None:
@@ -420,7 +396,7 @@ def locate_fontdata_helper(img):
     site, helper = hits[0]
     if not (base <= helper < end):
         die("font-data helper 0x%x is outside .text" % helper)
-    o = img.v2o(helper)
+    o = img.vaddr_to_off(helper)
     if o is None or img.d[o:o + 3] != b"\x55\x48\x89":
         die("font-data helper 0x%x does not look like a function" % helper)
     return site, helper

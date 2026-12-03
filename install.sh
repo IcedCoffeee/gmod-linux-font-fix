@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Install, check or roll back the Linux font fix for Garry's Mod.
+# Install, check or roll back the Linux font fix.
 #
-#   ./install.sh /path/to/GarrysMod            patch it
-#   ./install.sh --check /path/to/GarrysMod    report patched / not patched
-#   ./install.sh --restore /path/to/GarrysMod  put the newest backup back
+#   ./install.sh /path/to/GarrysMod
+#   ./install.sh --check /path/to/GarrysMod
+#   ./install.sh --restore /path/to/GarrysMod
 #
 # GMOD_DIR may be used instead of the positional path.
 set -euo pipefail
@@ -12,7 +12,15 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 die() { echo "error: $*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    cat <<'EOF'
+usage: install.sh [-h] [--check | --restore] GARRYS_MOD_DIR
+
+  (no option)  back up and patch vguimatsurface_client.so
+  --check      report whether the module is patched
+  --restore    restore the newest .stock-* backup
+
+The game directory defaults to GMOD_DIR when set.
+EOF
 }
 
 mode=install
@@ -23,27 +31,19 @@ case "${1:-}" in
 esac
 
 dir="${1:-${GMOD_DIR:-}}"
-[ -n "$dir" ] || { usage; die "no Garry's Mod directory given"; }
+[ -n "$dir" ] || { usage >&2; die "no Garry's Mod directory given"; }
 [ -d "$dir" ] || die "not a directory: $dir"
 
 lib="$dir/bin/linux64/vguimatsurface_client.so"
 [ -f "$lib" ] || die "module not found: $lib"
 
 is_patched() {
-    grep -a -q 'gmod-fontfix-v3' "$1" 2>/dev/null
-}
-
-is_old_patch() {
-    grep -a -q 'FcPatternGetInteger' "$1" 2>/dev/null && ! is_patched "$1"
+    grep -a -q 'gmod-fontfix' "$1" 2>/dev/null
 }
 
 case "$mode" in
 check)
-    if is_patched "$lib"; then echo "patched (v3)"; exit 0; fi
-    if is_old_patch "$lib"; then
-        echo "patched with an older version; restore the backup and install again"
-        exit 1
-    fi
+    if is_patched "$lib"; then echo "patched"; exit 0; fi
     echo "not patched"; exit 1
     ;;
 restore)
@@ -57,12 +57,8 @@ restore)
 esac
 
 if is_patched "$lib"; then
-    echo "already patched (v3): $lib"
+    echo "already patched: $lib"
     exit 0
-fi
-
-if is_old_patch "$lib"; then
-    die "an older font fix is installed; run '$0 --restore \"$dir\"' first"
 fi
 
 if pgrep -x hl2_linux >/dev/null 2>&1 || pgrep -x gmod >/dev/null 2>&1; then
