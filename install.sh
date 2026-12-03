@@ -58,6 +58,7 @@ esac
 
 if is_patched "$lib"; then
     echo "already patched: $lib"
+    echo "to replace it: $0 --restore \"$dir\" && $0 \"$dir\""
     exit 0
 fi
 

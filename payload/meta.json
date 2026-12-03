@@ -65,19 +65,23 @@
       "FcPatternDestroy"
     ],
     [
-      1224,
+      1286,
+      "gmod_real_fontdata"
+    ],
+    [
+      1327,
       "gmod_real_fontdata"
     ]
   ],
   "disp_off": 157,
   "symbols": {
     "gmod_call_getfile": 155,
-    "gmod_fallback_name": 1320,
+    "gmod_fallback_name": 1432,
     "gmod_fontdata": 182,
     "gmod_fontdata_key": 848,
     "gmod_fontmatch": 208,
     "gmod_getfile_test": 169,
-    "gmod_marker": 1336,
+    "gmod_marker": 1448,
     "gmod_weight": 0
   }
 }

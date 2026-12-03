@@ -55,9 +55,10 @@ q="Bitstream Vera Sans" s=100 → DejaVuSans-Oblique.ttf
 ```
 
 The harnesses call `GetFontFileName` directly, so they do not exercise the
-font-data cache above it. That cache is keyed by the thunk in `payload/inj.c`
-as `family#weight#flags`; height is not part of the key, so a different size
-of the same face reuses the entry.
+font-data cache above it. That cache is checked by the thunk in
+`payload/inj.c`: registered/shipped fonts are found under their plain name
+(`AddCustomFontFile` inserts them there), and Fontconfig-resolved faces use
+`family#weight#flags`, so a different size of the same face reuses the entry.
 
 ## Weight mapping
 

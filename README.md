@@ -29,7 +29,8 @@ Close Garry's Mod, then:
 
 The module is backed up beside itself as
 `vguimatsurface_client.so.stock-<timestamp>`, patched, and replaced. Python 3
-is required.
+is required. To replace an existing patch, run `--restore` first; the
+installer does not overwrite a patched module.
 
 ## Revert
 
@@ -55,7 +56,7 @@ nothing is written.
 
 | # | Stock behavior | Cause | Patch |
 |---|---|---|---|
-| 1 | one face per family for every weight and style | font-file cache keyed by family name | cache key includes weight and flags |
+| 1 | one face per family for every weight and style | font-file cache keyed by family name | per-face key for Fontconfig faces; registered fonts keep their name |
 | 2 | weight 100–900 renders regular (bold only when the name says "bold") | weight collapsed to 80/200 before Fontconfig | real GDI weight mapped to Fontconfig's scale |
 | 3 | roman text renders italic | `FcFontMatch` scores slant instead of filtering | retry `sans-serif` when the returned slant disagrees |
 | 4 | Cyrillic, Greek and symbols missing | fallback map resolves to `Helvetica` / `system` / `win98japanese`, which Fontconfig substitutes | fallback is `DejaVu Sans` |

@@ -56,10 +56,13 @@ weight and style reuses that one face. Lua-created fonts for an already
 loaded family never reach Fontconfig at all. This is why the scheme's first
 italic or bold face leaks into the whole family.
 
-The patch installs `gmod_fontdata` at the loader slot. It reads the weight and
-flags from the caller's frame, builds a key such as `Verdana#400#0`, and calls
-the real loader. The cache now holds one file per face; a different size of
-the same face still hits it.
+The patch installs `gmod_fontdata` at the loader slot. It first looks up the
+plain family name, because the engine registers shipped fonts
+(`AddCustomFontFile`) under that name and they must keep winning. Only when
+that misses does it read the weight and flags from the caller's frame and
+build a key such as `Verdana#400#0`. Fontconfig-resolved faces are therefore
+cached per face, while registered fonts keep their plain-name entry and a
+different size of the same Fontconfig face still hits the cache.
 
 ### 2. Weight is collapsed before Fontconfig sees it
 

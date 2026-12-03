@@ -116,12 +116,19 @@ FcPattern *gmod_fontmatch(FcConfig *cfg, FcPattern *pat, int *res) {
 }
 
 /*
- * The surface module caches loaded font files under the font name.  That
- * cache is correct for a given face, but the name the caller supplies is the
- * family ("Verdana"), so the first face loaded for the family wins and every
- * later weight/style reuses it.  Give the loader a name that also carries the
- * weight and flags: the cache then keeps one file per face, and repeated
- * fonts of the same face (any size) still hit it.
+ * The surface module caches loaded font files. Two kinds of entries share the
+ * cache:
+ *
+ *   - fonts registered by the engine or game (shipped faces, icon fonts) are
+ *     inserted under the plain family name;
+ *   - faces this patch resolves through Fontconfig are inserted under a key
+ *     that also carries the weight and flags.
+ *
+ * Check the plain name first, or registered fonts are treated as unknown
+ * families: Fontconfig substitutes a text face and symbol glyphs render as
+ * letters. The face key is only used when the plain name is not registered,
+ * so system families still get one file per weight/style while their sizes
+ * share an entry.
  */
 extern void *gmod_real_fontdata(const char *, int *, const char *);
 
@@ -139,6 +146,11 @@ static char *gmod_put_uint(char *p, unsigned int v) {
 __attribute__((used, visibility("hidden")))
 void *gmod_fontdata_key(const char *name, int *size, const char *filename,
                         int weight, int flags) {
+    if (!filename) {
+        void *registered = gmod_real_fontdata(name, size, 0);
+        if (registered) return registered;
+    }
+
     char key[256];
     char *p = key;
     const char *n = name;
