@@ -16,7 +16,8 @@ The test sheet requests six families at weights 100–900 in roman and italic.
 Stock ignores weight, reuses whichever scheme face loaded first for every
 variant, and loses the fallback glyphs. Patched matches the Proton reference
 for weight, slant and coverage; see [Limitations](#limitations) for the
-remaining font-substitution differences.
+remaining font-substitution differences. The sheet itself is in
+[`test-sheet/`](test-sheet/).
 
 ## Install
 

@@ -12,8 +12,8 @@ Two layers, both against the real binary:
 
 The screenshots and in-game queries come from a client addon test sheet that
 requests Tahoma, Verdana, Trebuchet MS, Arial, Courier New and Helvetica at
-weights 100–900, plus roman, italic and a mixed-script line. The addon is not
-part of this repository.
+weights 100–900, plus roman, italic and a mixed-script line. The addon is in
+[`test-sheet/`](../test-sheet/).
 
 The out-of-process results were collected on a Debian x86-64 host with Lato
 installed; the in-game results and screenshots come from the NixOS test
