@@ -102,10 +102,11 @@ row is the collapse; the last two are the fallback face.
 
 ## What the patch changes
 
-- The font-data loader's cache lookup is bypassed: it reports a miss, so
-  `GetFontFileName()` runs for every new font and weight/slant select the
-  face. The real load path is still used for the filename the lookup returns,
-  so files are loaded exactly as before, just not short-circuited.
+- The font-data loader is called through a thunk that appends the weight and
+  flags to the name it is given, so the loader's cache is keyed per face
+  instead of per family. The same face at a different size still hits the
+  cache; a different weight or slant misses and is resolved by Fontconfig.
+  Files are loaded once per face, as they were per family before.
 - The language table points at `DejaVu Sans`, the Linux stand-in for Tahoma.
   It covers Latin Extended, Greek, Cyrillic, Hebrew, Arabic, Thai and the
   combining marks.
@@ -122,7 +123,7 @@ row is the collapse; the last two are the fallback face.
 - The whitelist function returns false, giving every font the normal range
   split.
 
-The code is a ~980-byte position-independent payload appended to the
+The code is a ~1.4 KB position-independent payload appended to the
 executable `PT_LOAD`, whose size is extended to cover it. It uses no writable
 memory and adds no dynamic imports; `FcPatternGetInteger` is not in the
 module's import table, so it is resolved with `dlsym` at runtime.

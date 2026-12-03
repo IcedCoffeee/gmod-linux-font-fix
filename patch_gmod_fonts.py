@@ -11,8 +11,9 @@ moves the code around:
   * the unique reference to the "Helvetica" capability whitelist
   * the per-language fallback table, found through its "russian"/"japanese"/
     "thai" strings and their R_X86_64_RELATIVE relocations
-  * the font-data cache that short-circuits face selection, found through the
-    installer that stores its loader at font-manager+0x48
+  * the font-data loader cache, found through the installer that stores its
+    loader at font-manager+0x48; its calls are routed through a thunk that
+    keys the cache by weight and flags
 
 and relocates the injected payload against the new build's PLT and
 GetFontFileName address.  If any anchor is missing or ambiguous it refuses to
@@ -33,25 +34,31 @@ import sys
 BLOB = base64.b64decode(
     "hcAPhIwAAABEi1UQRYXSfnxFMclBgfqWAAAAfG9BuSgAAABBgfr6AAAAfGBBuTIAAABBgfpeAQAA"
     "fFFBuVAAAABBgfrCAQAAfEJBuWQAAABBgfomAgAAfDNBubQAAABBgfqKAgAAfCRBucgAAABBgfru"
-    "AgAAfBVBuc0AAABBgfpSAwAAfAZBudIAAADDQblQAAAAw0G5yAAAAMOLRbhQ6Ny9+v9Ig8QIw4nQ"
-    "UOjPvfr/SIPECMNmLg8fhAAAAAAAQVdBVkFVQVRJifRVU0iD7Djo6oHq/0iJw0iFwA+E8AEAAEiN"
-    "LXUCAAC+BQEAAEiJ7+h6ger/SInHSIXAD4TmAQAASI01aAIAAOhCg+r/SInFSIXAD4S4AQAATI0t"
-    "ZAIAADHSTInnx0QkIAAAAADHRCQkAAAAAEiNTCQgTInu/9CFwA+FigEAADHSSI1MJCRMie5Iid//"
-    "1YnCi0QkIIXSD4SjAQAAx0QkJAAAAACFwA+EXQEAAEyNPQ8CAABMiedIjUwkKDHSTIn+x0QkKFAA"
-    "AAD/1YtEJChEi3QkIIlEJAzoO3zq/0mJxEiFwA+EIQEAAEG6AwAAAEUxwEiJx0yNHc4BAABMidJM"
-    "iVQkEEiNNcoBAABMidlMiVwkGOhgf+r/TItUJBBFMcBMie5JuQAAAAD/////TItcJBhMiedMidBM"
-    "IchIg8gBSYnCRInwTYneTSHOTInSTIlUJBBJCcZMifFMiXQkGOgVf+r/SItEJBhFMcBMif6LVCQM"
-    "TItUJBBMiedMjXwkLEm5AAAAAP////9MIchICdBMidJIicHo3n7q/zHSTInmMf/oAn7q/0yJ5+h6"
-    "eer/Mf9MifpMiebHRCQsAAAAAOg1gOr/TInnSYnG6Cp/6v9NhfZ0NzHSx0QkLAAAAABMiflMie5M"
-    "iff/1YXAdRaLRCQsi1QkIDnQdGiD+G51BYP6ZHReTIn36O5+6v9Ig8Q4SInYW11BXEFdQV5BX8MP"
-    "H0AASInvvgEBAADoe3/q/0iJx0iFwA+FAf7//+vPDx9EAACLVCQkOcJ0woP4ZA+FXP7//4P6bg+F"
-    "U/7//+uuDx9AAEiJ30yJ8+iNfur/651mZi4PH4QAAAAAAEiF0nQL6Rb06/9mDx9EAABIhfZ0BscG"
-    "AAAAADHAw2xpYmZvbnRjb25maWcuc28uMQBGY1BhdHRlcm5HZXRJbnRlZ2VyAHNsYW50AHdlaWdo"
-    "dABzYW5zLXNlcmlmAGZhbWlseQBmLg8fhAAAAAAAZpBEZWphVnUgU2FucwAAAAAAZ21vZC1mb250"
-    "Zml4LXYyAA=="
+    "AgAAfBVBuc0AAABBgfpSAwAAfAZBudIAAADDQblQAAAAw0G5yAAAAMOLRbhQ6My9+v9Ig8QIw4nQ"
+    "UOi/vfr/SIPECMOLTbhEi0UQ6Y4CAABmZi4PH4QAAAAAAA8fAEFXQVZBVUFUSYn0VVNIg+w46MqB"
+    "6v9IicNIhcAPhPABAABIjS3kAwAAvgUBAABIie/oWoHq/0iJx0iFwA+E5gEAAEiNNdcDAADoIoPq"
+    "/0iJxUiFwA+EuAEAAEyNLdMDAAAx0kyJ58dEJCAAAAAAx0QkJAAAAABIjUwkIEyJ7v/QhcAPhYoB"
+    "AAAx0kiNTCQkTInuSInf/9WJwotEJCCF0g+EowEAAMdEJCQAAAAAhcAPhF0BAABMjT1+AwAATInn"
+    "SI1MJCgx0kyJ/sdEJChQAAAA/9WLRCQoRIt0JCCJRCQM6Bt86v9JicRIhcAPhCEBAABBugMAAABF"
+    "McBIicdMjR09AwAATInSTIlUJBBIjTU5AwAATInZTIlcJBjoQH/q/0yLVCQQRTHATInuSbkAAAAA"
+    "/////0yLXCQYTInnTInQTCHISIPIAUmJwkSJ8E2J3k0hzkyJ0kyJVCQQSQnGTInxTIl0JBjo9X7q"
+    "/0iLRCQYRTHATIn+i1QkDEyLVCQQTInnTI18JCxJuQAAAAD/////TCHISAnQTInSSInB6L5+6v8x"
+    "0kyJ5jH/6OJ96v9MiefoWnnq/zH/TIn6TInmx0QkLAAAAADoFYDq/0yJ50mJxugKf+r/TYX2dDcx"
+    "0sdEJCwAAAAATIn5TInuTIn3/9WFwHUWi0QkLItUJCA50HRog/hudQWD+mR0XkyJ9+jOfur/SIPE"
+    "OEiJ2FtdQVxBXUFeQV/DDx9AAEiJ774BAQAA6Ft/6v9IicdIhcAPhQH+///rzw8fRAAAi1QkJDnC"
+    "dMKD+GQPhVz+//+D+m4PhVP+///rrg8fQABIid9MifPobX7q/+udZmYuDx+EAAAAAABBVkmJ0kmJ"
+    "8UFVQVRVU0iB7BABAAAPthdMjVwkEEyJ2ITSdCJIjbQk2AAAAOsHZpBIOfBzEUiDxwGIEEiDwAEP"
+    "theE0nXqxgAjSI1oAUG9AQAAAEiNfCQGSI1cJAVBvs3MzMxmZi4PH4QAAAAAAGaQicqJzkkPr9ZI"
+    "weojRI0kkkUB5EQp5kGJzInRg8YwQog0K0yJ7k2NbQFBg/wJd9GNVgFIY85IAdBIAflIiepmkEQP"
+    "tmH/SIPCAUiD6QFEiGL/SDnCdeqD7gG6AQAAAEhj9kyNbDUAxkQ1ASO9zczMzE2NZQJmZi4PH4QA"
+    "AAAAAJBEicBEicFID6/FSMHoI400gAH2KfGDwTCIDBNEicFBicBIidBIg8IBg/kJd9NIY9CD6AFI"
+    "icZNjUQFA0gB10yJ4GZmLg8fhAAAAAAAZmYuDx+EAAAAAABmDx+EAAAAAAAPtk//SInCSIPAAUiD"
+    "7wGICkw5wHXqSGPGTInSTInOTInfQcZEBAEA6IPy6/9IgcQQAQAAW11BXEFdQV7DbGliZm9udGNv"
+    "bmZpZy5zby4xAEZjUGF0dGVybkdldEludGVnZXIAc2xhbnQAd2VpZ2h0AHNhbnMtc2VyaWYAZmFt"
+    "aWx5AGYuDx+EAAAAAAAPHwBEZWphVnUgU2FucwAAAAAAZ21vZC1mb250Zml4LXYzAA=="
 )
-BLOB_SYM = {'gmod_call_getfile': 155, 'gmod_fontdata': 832, 'gmod_getfile_test': 169, 'gmod_weight': 0, 'gmod_fontmatch': 192, 'gmod_fallback_name': 944, 'gmod_marker': 960}
-CALLS = [(159, 'gmod_getfontfile'), (172, 'gmod_getfontfile'), (209, 'FcFontMatch'), (241, 'dlopen'), (265, 'dlsym'), (416, 'FcPatternCreate'), (475, 'FcPatternAdd'), (550, 'FcPatternAdd'), (605, 'FcPatternAdd'), (617, 'FcConfigSubstitute'), (625, 'FcDefaultSubstitute'), (646, 'FcFontMatch'), (657, 'FcPatternDestroy'), (717, 'FcPatternDestroy'), (752, 'dlopen'), (814, 'FcPatternDestroy'), (837, 'gmod_real_fontdata')]
+BLOB_SYM = {'gmod_call_getfile': 155, 'gmod_fontdata': 182, 'gmod_fontdata_key': 848, 'gmod_getfile_test': 169, 'gmod_weight': 0, 'gmod_fontmatch': 208, 'gmod_fallback_name': 1328, 'gmod_marker': 1344}
+CALLS = [(159, 'gmod_getfontfile'), (172, 'gmod_getfontfile'), (225, 'FcFontMatch'), (257, 'dlopen'), (281, 'dlsym'), (432, 'FcPatternCreate'), (491, 'FcPatternAdd'), (566, 'FcPatternAdd'), (621, 'FcPatternAdd'), (633, 'FcConfigSubstitute'), (641, 'FcDefaultSubstitute'), (662, 'FcFontMatch'), (673, 'FcPatternDestroy'), (733, 'FcPatternDestroy'), (768, 'dlopen'), (830, 'FcPatternDestroy'), (1224, 'gmod_real_fontdata')]
 DISP_OFF = 157
 
 # ---------------------------------------------------------------------------

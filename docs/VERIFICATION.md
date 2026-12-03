@@ -76,10 +76,19 @@ miss the cache (`Trebuchet MS` 900 -> `w=210` -> Trebuchet Bold,
 `Helvetica` 800 -> `w=205` -> TeX Gyre Heros Bold), which is what the cache
 was masking.
 
-The v2 patch makes the loader's cache lookup always miss, so the font path
-below runs for every font. Face selection is then exercised per weight and
-slant; the cache is still populated by the real load path, it just no longer
-short-circuits it.
+The v3 patch passes the loader a key that includes the weight and flags, so
+the cache keeps one file per face: the correctness of the v2 in-game run
+(real weights and slants per family) is preserved, while repeated fonts of
+the same face at different sizes still hit the cache and do not re-run
+Fontconfig or reload the file.
+
+The v2 in-game log contained 580 queries for a map plus the sheet, with the
+expected files: `Verdana` 100 -> `verdana.ttf`, 600+ -> `verdanab.ttf`,
+italic -> `verdanai.ttf`; `Trebuchet MS` 700+ -> `trebucbd.ttf`;
+`Helvetica` 700+ -> `texgyreheros-bold.otf`; Tahoma (Bitstream Vera Sans)
+400 -> `DejaVuSans.ttf`, 700+ -> `DejaVuSans-Bold.ttf`, italic ->
+`DejaVuSans-Oblique.ttf`. The uniform rows and the roman/italic collapse were
+gone.
 
 ## Harnesses
 
