@@ -63,9 +63,6 @@ build with little padding after its executable segment is fine.
 | 4 | Cyrillic, Greek and symbols missing | fallback map resolves to `Helvetica` / `system` / `win98japanese`, which Fontconfig substitutes | fallback is `DejaVu Sans` |
 | 5 | the default UI font gets no fallback face | `Helvetica` is whitelisted as foreign-capable | whitelist disabled |
 
-Defect 1 is why the other four appeared not to work: a family that had already
-loaded a face never reached the code paths that fix 2–4.
-
 [How it works](docs/HOW-IT-WORKS.md) has the module code behind each row;
 [verification](docs/VERIFICATION.md) has the tests.
 
