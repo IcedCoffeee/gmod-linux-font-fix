@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Patch Garry's Mod's vguimatsurface_client.so.
 
-The patch appends the machine code in payload/payload.bin (built from
-payload/inj.c by payload/build.sh) to the executable segment and redirects
-five sites to it:
+The patch places the machine code in payload/payload.bin (built from
+payload/inj.c by payload/build.sh) in a new RX segment and redirects five
+sites to it:
 
   * the FcFontMatch call inside FontMatch();
   * the weight collapse in GetFontFileName();
@@ -435,6 +435,39 @@ def locate_fallback(img):
 # ---------------------------------------------------------------------------
 # Payload + patching
 # ---------------------------------------------------------------------------
+def place_payload(img):
+    """Place the payload in a new RX segment at the end of the module.
+
+    The program-header table has no spare slot, so the PT_NOTE entry is
+    reused.  Its build-id note is only used for debugging, not at runtime.
+    A dedicated segment works the same on every build and does not depend on
+    how much padding is left after the executable segment.
+    """
+    note = next((p for p in img.phdrs if p["type"] == 4), None)
+    if not note:
+        die("no PT_NOTE program header to reuse for the payload segment")
+
+    last_end = max(p["vaddr"] + p["memsz"]
+                   for p in img.phdrs if p["type"] == 1)
+    blob_vaddr = align(last_end, 0x1000)
+    blob_off = align(len(img.d), 0x1000)
+    span = align(len(BLOB), 0x1000)
+    for p in img.phdrs:
+        if p["type"] == 1:
+            p_end = align(p["vaddr"] + p["memsz"], 0x1000)
+            if blob_vaddr < p_end and p["vaddr"] < blob_vaddr + span:
+                die("payload segment would overlap PT_LOAD at 0x%x"
+                    % p["vaddr"])
+    if blob_off % 0x1000 != blob_vaddr % 0x1000:
+        die("payload segment file/vaddr alignment mismatch")
+
+    struct.pack_into("<IIQQQQQQ", img.d, note["hdr"],
+                     1, 5, blob_off, blob_vaddr, blob_vaddr,
+                     len(BLOB), span, 0x1000)
+    img.d.extend(b"\0" * (blob_off + len(BLOB) - len(img.d)))
+    return blob_off, blob_vaddr, "new RX segment"
+
+
 def resolve_symbols(img, fontmatch_call, getfontfile, fontdata_helper):
     names = {}
     for call_off, sym in CALLS:
@@ -483,26 +516,7 @@ def main():
         print("fallback slots        %s" % ", ".join("0x%x" % s for s in slots))
         return
 
-    # executable segment and free space after it
-    ex = None
-    for p in img.phdrs:
-        if p["type"] == 1 and (p["flags"] & 1):
-            ex = p
-            break
-    if not ex:
-        die("no executable PT_LOAD")
-    seg_end = ex["off"] + ex["filesz"]
-    nxt = min([p["off"] for p in img.phdrs if p["type"] == 1 and p["off"] >= seg_end],
-              default=len(img.d))
-    blob_off = align(seg_end, 16)
-    blob_vaddr = ex["vaddr"] + (blob_off - ex["off"])
-    if blob_off + len(BLOB) > nxt:
-        die("not enough room after the executable segment (%d bytes, need %d)"
-            % (nxt - blob_off, len(BLOB)))
-    for s in img.sections:
-        if s["off"] < blob_off + len(BLOB) and blob_off < s["off"] + s["size"]:
-            if s["type"] != 8:  # SHT_NOBITS cannot overlap file bytes
-                die("payload would overlap section %s" % s["name"])
+    blob_off, blob_vaddr, placement = place_payload(img)
 
     symbols = resolve_symbols(img, fm_call, getfile, fd_helper)
     fallback_str = blob_vaddr + BLOB_SYM["gmod_fallback_name"]
@@ -514,11 +528,9 @@ def main():
     blob[DISP_OFF] = disp & 0xFF
 
     d = img.d
+    if len(d) < blob_off + len(blob):
+        d.extend(b"\0" * (blob_off + len(blob) - len(d)))
     d[blob_off:blob_off + len(blob)] = blob
-    end = blob_off + len(blob)
-    struct.pack_into("<Q", d, ex["hdr"] + 32, end - ex["off"])          # p_filesz
-    struct.pack_into("<Q", d, ex["hdr"] + 40,
-                     max(ex["memsz"], end - ex["off"]))                 # p_memsz
 
     def rel32(site, target):
         return struct.pack("<i", target - (site + 5))
@@ -555,7 +567,8 @@ def main():
     print("  capability fn       0x%x" % capable)
     print("  font-data helper    0x%x -> 0x%x (site 0x%x)" % (fd_helper, blob_vaddr + BLOB_SYM["gmod_fontdata"], fd_site))
     print("  fallback string     0x%x" % fallback_str)
-    print("  payload             %d bytes at 0x%x..0x%x" % (len(blob), blob_vaddr, blob_vaddr + len(blob)))
+    print("  payload             %d bytes at 0x%x..0x%x (%s)"
+          % (len(blob), blob_vaddr, blob_vaddr + len(blob), placement))
 
 
 if __name__ == "__main__":

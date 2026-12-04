@@ -5,7 +5,7 @@ code path than the Windows build. Five defects in
 `bin/linux64/vguimatsurface_client.so` cause text to render italic when roman
 was requested, `weight` to be ignored, and non-Latin characters to disappear.
 
-This patch appends a small payload to that module and redirects five sites to
+This patch adds a small payload to that module and redirects five sites to
 it. No other game files are touched.
 
 | Stock | Patched | Proton (reference) |
@@ -44,7 +44,8 @@ This restores the newest backup. Verifying the game files in Steam also works.
 
 Steam replaces the module, so run `install.sh` again. Sites are located by
 code structure rather than build hash; if an anchor is missing or ambiguous,
-nothing is written.
+nothing is written. The payload goes in its own read-execute segment, so a
+build with little padding after its executable segment is fine.
 
 ## Check
 

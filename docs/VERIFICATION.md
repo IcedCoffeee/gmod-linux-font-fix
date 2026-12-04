@@ -25,14 +25,16 @@ system, which resolves Helvetica to TeX Gyre Heros.
 |---|---|---|
 | `92cdca73…` | 2,775,867 | patched; matrix passed |
 | `93297017…` | 2,779,963 | patched; matrix passed |
+| `6c1f376a…` | 2,779,963 | patched; matrix passed |
 
-The builds differ by roughly 0x3700 bytes of `.text` and 0x1000 of `.rodata`,
-so the structural locator was tested against a real layout shift.
+The three builds have different `.text` layouts and addresses, so the
+structural locator was tested against two layout shifts. Payload placement is
+independent of the padding after the executable segment.
 
 ## Face selection
 
 52 families × italic on/off × GDI weights 0, 100, 300, 400, 600, 900 = 624
-requests per build:
+requests on each of the three builds:
 
 ```
 checked 624 requests, 0 null, 0 roman leaks
@@ -87,8 +89,9 @@ marks, ✓ and ← in every family.
 
 ## Installer
 
-Exercised on copies of both builds: fresh install, `--check`, re-run (no-op),
-`--restore`, and a deliberately corrupted module (refused, nothing written).
+Exercised on copies of all three builds: fresh install, `--check`, re-run
+(no-op), `--restore`, and a deliberately corrupted module (refused, nothing
+written).
 
 ## Harnesses
 
@@ -122,8 +125,9 @@ Module-relative addresses for the tested builds:
 
 | Build | ENTRY | FOREIGN | CAPABLE |
 |---|---|---|---|
-| `93297017…` | `0x24e299` | `0x1f81b0` | `0x1f80d0` |
-| `92cdca73…` | `0x24d2c9` | `0x1f74e0` | `0x1f7400` |
+| `93297017…` | `0x4e30a9` | `0x1f81b0` | `0x1f80d0` |
+| `92cdca73…` | `0x4e20a9` | `0x1f74e0` | `0x1f7400` |
+| `6c1f376a…` | `0x4e30a9` | `0x1f8a00` | `0x1f8920` |
 
 The defaults in `probe2.c` and `stress.c` are the `93297017` addresses.
 

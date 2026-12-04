@@ -173,9 +173,14 @@ by build hash. Addresses below are the stock build `93297017`.
 `payload/inj.c` is compiled and linked by `payload/build.sh` into
 `payload/payload.bin`; `payload/gen_meta.py` writes `payload/meta.json` with
 symbol offsets and the rel32 call sites. Rebuilding needs `pyelftools`; patching
-only reads the two generated files. The patcher appends the blob to the
-executable `PT_LOAD` (extending `p_filesz`/`p_memsz`), rewrites each call to
-the target build's PLT or font function, and writes the fallback-string
+only reads the two generated files.
+
+The patcher puts the blob in a new read-execute `PT_LOAD` at the end of the
+module's address space. The program-header table has no spare slot, so it
+reuses the `PT_NOTE` entry; the build-id note is only used for debugging, not
+at runtime. One placement works on every build and does not depend on padding
+after the executable segment. The patcher then rewrites each call to the
+target build's PLT or font function and writes the fallback-string
 relocations. The payload is position independent, uses no writable data and
 adds no imports; `FcPatternGetInteger` is resolved with `dlsym` because it is
 not in the module's import table.
