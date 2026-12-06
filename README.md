@@ -1,3 +1,7 @@
+# ⚠️ This project is AI slop
+
+I did my best to guide it into creating sane code and documentation, but i am not that familiar with RE or binary patching.
+
 # Garry's Mod Linux font fix
 
 The native Linux x86-64 build of Garry's Mod chooses fonts through a different
